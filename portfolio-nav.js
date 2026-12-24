@@ -96,7 +96,7 @@
       if (restore) focus(control.button);
     }
     function closeOuterMobile() {
-      closeMobile(false, true);
+      closeMobile(false);
       const toggle = doc.getElementById('menu-toggle');
       if (toggle?.getAttribute('aria-expanded') === 'true') toggle.click();
       // The original menu controller owns its usual toggle state. This also
@@ -129,7 +129,7 @@
         activeDesktop = control; control.panel.hidden = false;
         control.button.setAttribute('aria-expanded', 'true'); place(control);
       } else {
-        closeDesktop(false); closeMobile(false, true);
+        closeDesktop(false); closeMobile(false);
         activeMobile = control; control.button.setAttribute('aria-expanded', 'true'); animateMobile(control, true);
       }
       if (target === 'first') focus(linksIn(control)[0]);
@@ -252,9 +252,9 @@
     });
     doc.addEventListener('keydown', event => { if (event.key === 'Escape' && activeDesktop) { event.preventDefault(); closeDesktop(true); } });
     doc.getElementById('theme-toggle')?.addEventListener('click', () => { closeDesktop(false); closeMobile(false, true); });
-    doc.getElementById('menu-toggle')?.addEventListener('click', () => { closeDesktop(false); if (mobile?.hidden) closeMobile(false, true); });
+    doc.getElementById('menu-toggle')?.addEventListener('click', () => { closeDesktop(false); if (mobile?.hidden) closeMobile(false); });
     if (win.MutationObserver) {
-      const observer = new win.MutationObserver(() => { if (mobile?.hidden) closeMobile(false, true); });
+      const observer = new win.MutationObserver(() => { if (mobile?.hidden) closeMobile(false); });
       if (mobile) observer.observe(mobile, { attributes: true, attributeFilter: ['hidden'] });
     }
     win.addEventListener?.('resize', () => {
