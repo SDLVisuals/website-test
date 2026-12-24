@@ -73,7 +73,8 @@ html[data-theme="light"] .showcase-footer{background:linear-gradient(120deg,#fff
 html[data-theme="light"] .showcase-tabs button[aria-pressed="true"]{background:#ffffffa0;border-color:#fff;box-shadow:0 3px 14px #00000006}
 .showcase-tab-number{font-size:9px;opacity:.55;font-variant-numeric:tabular-nums}
 .showcase-tab-progress{position:absolute;bottom:0;left:12px;right:12px;height:2px;transform:scaleX(0);transform-origin:left;background:#ce3f4c}
-.showcase-tabs button[aria-pressed="true"] .showcase-tab-progress{transform:scaleX(var(--home-slide-progress,0))}
+.showcase-tab-progress{transform:scaleX(var(--home-slide-progress,0));opacity:0;transition:opacity .35s ease}
+.showcase-tabs button[aria-pressed="true"] .showcase-tab-progress{opacity:1}
 .showcase-pause{flex:none;width:50px;height:44px;border:1px solid #ffffff35;border-radius:14px;background:#ffffff0d;color:inherit;font-size:10px;transition:background .25s}
 .showcase-pause:hover{background:#ffffff25}
 html[data-theme="light"] .showcase-pause{border-color:#ffffff90;background:#ffffff40}
@@ -266,3 +267,11 @@ html[data-theme="light"] .showcase-pause{border-color:#ffffff90;background:#ffff
 @media(max-width:360px){.showcase-copy{padding:17px 17px 15px}.showcase-actions{gap:9px}.showcase-primary,.showcase-contact{padding-inline:13px;font-size:10px}.showcase-frame-top{left:20px;right:20px}.showcase-series{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.showcase-hero .home-slide-transition{display:none}.showcase-primary:active,.showcase-contact:active,.showcase-collection:active{scale:none}}
 @media(prefers-reduced-transparency:reduce){.home-page .nav-glass,.showcase-copy,.showcase-footer{background:#202126!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}html[data-theme="light"] .home-page .nav-glass,html[data-theme="light"] .showcase-copy,html[data-theme="light"] .showcase-footer{background:#f5f5f7!important}}
+
+/* Short-lived copies that let a photo, preview or caption dissolve instead of switching in one frame. */
+.showcase-hero .home-slide-leaving{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden;background:transparent;will-change:opacity}
+.showcase-hero .home-slide-leaving.is-authored-photo img{animation:home-photo-enter 1.8s cubic-bezier(.2,.7,.2,1) both}
+.showcase-hero .showcase-next-image{position:relative}
+.showcase-hero .showcase-swap-out{position:absolute!important;margin:0!important;max-width:none!important;pointer-events:none}
+@media(max-width:760px){.showcase-hero .home-slide-leaving.is-authored-photo img{animation:none}}
+@media(prefers-reduced-motion:reduce){.showcase-hero .home-slide-leaving,.showcase-hero .showcase-swap-out{display:none}.showcase-tab-progress{transition:none}}

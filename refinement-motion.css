@@ -133,3 +133,82 @@ html.refinement-ready body .home-work-card[data-refine-reveal]>.home-work-open{
  transition:background-color .25s,color .25s,border-color .25s,box-shadow .3s;
 }
 @media(prefers-reduced-motion:reduce){html.refinement-ready body .home-work-card[data-refine-reveal]>.home-work-open{transition:none}}
+
+/* Soft swaps: one easing and one short duration set for everything that appears, disappears or changes. */
+:root{--soft-ease:cubic-bezier(.22,.7,.2,1);--soft-in:.34s;--soft-out:.24s}
+
+/* Content below the fold rests in the first frame of its entrance, so revealing it never flashes. */
+html.refinement-ready body [data-refine-reveal][data-refine-waiting][data-refine-waiting]{opacity:0}
+html.refinement-ready body [data-refine-reveal][data-refine-waiting="card"][data-refine-waiting]{translate:0 28px;scale:.985}
+html.refinement-ready body [data-refine-reveal][data-refine-waiting="block"][data-refine-waiting]{translate:0 6px}
+html.refinement-ready body [data-refine-reveal][data-refine-waiting="swipe"][data-refine-waiting]{opacity:.5}
+@media(max-width:760px){html.refinement-ready body [data-refine-reveal][data-refine-waiting="card"][data-refine-waiting]{translate:0 18px}}
+
+/* Viewer: the previous photograph stays until the next one can be painted. */
+.work-viewer-canvas.is-waiting{opacity:0}
+.work-viewer-canvas.is-appearing{animation:soft-appear var(--soft-in) var(--soft-ease) both}
+.work-viewer-outgoing{position:absolute;inset:0;margin:auto;pointer-events:none}
+.work-viewer-outgoing.is-leaving{animation:soft-leave var(--soft-in) var(--soft-ease) both}
+.work-viewer-stage.is-loading::after{animation:soft-appear .4s .45s ease both}
+.work-viewer-canvas.is-swipe-next,.work-viewer-canvas.is-swipe-previous{animation-duration:var(--soft-in);animation-timing-function:var(--soft-ease)}
+#draft-preview:not([hidden]){animation:soft-appear var(--soft-in) var(--soft-ease) both}
+@keyframes soft-appear{from{opacity:0}}
+@keyframes soft-leave{to{opacity:0}}
+
+/* The gallery sheet's backdrop arrives and leaves with the sheet. */
+.gallery-collections-dialog::backdrop{transition:opacity var(--soft-out) var(--soft-ease)}
+.gallery-collections-dialog[open]::backdrop{animation:soft-appear var(--soft-in) var(--soft-ease) both}
+.gallery-collections-dialog.is-closing::backdrop{animation:none;opacity:0}
+
+/* Menus and the viewer also leave softly. Transitions reverse from where they are when interrupted.
+   Browsers without discrete transitions keep the existing entrance and close at once. */
+@supports (transition-behavior:allow-discrete){
+ @media(prefers-reduced-motion:no-preference){
+  html.refinement-ready .theme-options,
+  html.refinement-ready .mobile-menu,
+  html.refinement-ready .portfolio-nav-panel{
+   transition:opacity var(--soft-in) var(--soft-ease),transform var(--soft-in) var(--soft-ease),display var(--soft-in) allow-discrete;
+   transform-origin:top right;
+  }
+  html.refinement-ready .theme-options:not([hidden]),
+  html.refinement-ready .mobile-menu:not([hidden]),
+  html.refinement-ready .portfolio-nav-panel:not([hidden]){animation:none}
+  html.refinement-ready .theme-options[hidden],
+  html.refinement-ready .mobile-menu[hidden],
+  html.refinement-ready .portfolio-nav-panel[hidden]{opacity:0;transform:translateY(-7px) scale(.985);pointer-events:none;transition-duration:var(--soft-out)}
+  @starting-style{
+   html.refinement-ready .theme-options:not([hidden]),
+   html.refinement-ready .mobile-menu:not([hidden]),
+   html.refinement-ready .portfolio-nav-panel:not([hidden]){opacity:0;transform:translateY(-7px) scale(.985)}
+  }
+  /* The blurred layer behind the phone menu comes and goes with the menu. */
+  @media(max-width:980px){
+   html.refinement-ready body::before{content:"";position:fixed;inset:0;z-index:38;background:#0003;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);display:none;opacity:0;pointer-events:none;transition:opacity var(--soft-out) var(--soft-ease),display var(--soft-out) allow-discrete}
+   html.refinement-ready body.menu-open::before{display:block;opacity:1;pointer-events:auto;transition-duration:var(--soft-in)}
+   @starting-style{html.refinement-ready body.menu-open::before{opacity:0}}
+  }
+  html.refinement-ready .work-viewer{
+   position:fixed;inset:0;margin:auto;z-index:1000;opacity:0;transform:translateY(7px) scale(.985);pointer-events:none;
+   transition:opacity var(--soft-out) var(--soft-ease),transform var(--soft-out) var(--soft-ease),display var(--soft-out) allow-discrete,overlay var(--soft-out) allow-discrete;
+  }
+  html.refinement-ready .work-viewer[open]{animation:none;opacity:1;transform:none;pointer-events:auto;transition-duration:var(--soft-in)}
+  html.refinement-ready .work-viewer::backdrop{opacity:0;transition:opacity var(--soft-out) var(--soft-ease),display var(--soft-out) allow-discrete,overlay var(--soft-out) allow-discrete}
+  html.refinement-ready .work-viewer[open]::backdrop{animation:none;opacity:1;transition-duration:var(--soft-in)}
+  @starting-style{
+   html.refinement-ready .work-viewer[open]{opacity:0;transform:translateY(7px) scale(.985)}
+   html.refinement-ready .work-viewer[open]::backdrop{opacity:0}
+  }
+ }
+}
+
+/* Theme changes, gallery layouts and page-to-page navigation dissolve as one picture. */
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+::view-transition{pointer-events:none}
+::view-transition-group(root),::view-transition-old(root),::view-transition-new(root){animation-duration:var(--soft-in);animation-timing-function:var(--soft-ease)}
+html.theme-switching *:not(.home-slide-track),html.theme-switching *::before,html.theme-switching *::after{transition:none!important}
+@media(prefers-reduced-motion:reduce){
+ .work-viewer-canvas.is-appearing,.work-viewer-outgoing.is-leaving,.work-viewer-stage.is-loading::after,#draft-preview:not([hidden]),.gallery-collections-dialog[open]::backdrop{animation:none}
+ .gallery-collections-dialog::backdrop{transition:none}
+ html.refinement-ready body [data-refine-reveal][data-refine-waiting][data-refine-waiting]{opacity:1;translate:none;scale:none}
+}
+@media print{html.refinement-ready body [data-refine-reveal][data-refine-waiting][data-refine-waiting]{opacity:1;translate:none;scale:none}}

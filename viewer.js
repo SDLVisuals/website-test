@@ -90,6 +90,7 @@
     let resizeFrame = 0;
     let pan = null;
     let swipe = null;
+    let outgoing = null;
 
     let thumbnails = [];
     let thumbnailObserver = null;
@@ -212,6 +213,7 @@
     const zoom = difference => {
       if (!photoImage?.naturalWidth) return;
       swipe = null;
+      const before = scale;
       /* Preserve the visible point in the photograph, excluding its letterboxing. */
       const centerX = (stage.scrollLeft + stage.clientWidth / 2 - (canvas.clientWidth - photoImage.clientWidth) / 2) / photoImage.clientWidth;
       const centerY = (stage.scrollTop + stage.clientHeight / 2 - (canvas.clientHeight - photoImage.clientHeight) / 2) / photoImage.clientHeight;
@@ -220,6 +222,10 @@
       fit();
       stage.scrollLeft = Math.max(0, (canvas.clientWidth - photoImage.clientWidth) / 2 + centerX * photoImage.clientWidth - stage.clientWidth / 2);
       stage.scrollTop = Math.max(0, (canvas.clientHeight - photoImage.clientHeight) / 2 + centerY * photoImage.clientHeight - stage.clientHeight / 2);
+      if (before !== scale && !reduced.matches && typeof photoImage.animate === 'function') {
+        photoImage.style.transformOrigin = `${centerX * 100}% ${centerY * 100}%`;
+        photoImage.animate([{ transform: `scale(${before / scale})` }, { transform: 'scale(1)' }], { duration: 280, easing: 'cubic-bezier(.22,.7,.2,1)' });
+      }
       status.textContent = `Foto op ${Math.round(scale * 100)} procent.`;
     };
     const cleanup = () => {
@@ -231,7 +237,7 @@
       pan = null;
       swipe = null;
       stage.scrollTop = stage.scrollLeft = 0;
-      photoImage = canvas = videoWrapper = null;
+      photoImage = canvas = videoWrapper = outgoing = null;
       scale = 1;
       renderId += 1;
     };
@@ -253,6 +259,8 @@
     };
     const show = (index, direction = 0) => {
       if (index < 0 || index >= media.length) return;
+      // Keep the current photograph visible until the next one is decoded, then dissolve.
+      const leaving = dialog.open && !reduced.matches && scale === 1 && media[index].type === 'photo' ? (photoImage?.naturalWidth ? canvas : outgoing) : null;
       cleanup();
       active = index;
       const item = media[index];
@@ -285,13 +293,32 @@
           stage.classList.remove('is-loading');
           syncZoom();
           fit();
-          if (direction && !reduced.matches) canvas.classList.add(direction > 0 ? 'is-swipe-next' : 'is-swipe-previous');
+          const reveal = () => {
+            if (token !== renderId) return;
+            canvas.classList.remove('is-waiting');
+            if (!reduced.matches) canvas.classList.add(direction > 0 ? 'is-swipe-next' : direction < 0 ? 'is-swipe-previous' : 'is-appearing');
+            if (outgoing) {
+              const layer = outgoing;
+              outgoing = null;
+              layer.classList.add('is-leaving');
+              layer.addEventListener('animationend', () => layer.remove(), { once: true });
+            }
+          };
+          if (photoImage.decode) photoImage.decode().then(reveal, reveal);
+          else reveal();
           preloadAdjacent(index);
         });
         photoImage.addEventListener('error', () => showError(item, token));
         photoImage.src = item.src;
         canvas.append(photoImage);
+        canvas.classList.add('is-waiting');
         stage.append(canvas);
+        if (leaving) {
+          outgoing = leaving;
+          outgoing.className = 'work-viewer-canvas work-viewer-outgoing';
+          outgoing.setAttribute('aria-hidden', 'true');
+          stage.append(outgoing);
+        }
       } else {
         videoRatio = item.format === 'landscape' ? 16 / 9 : 9 / 16;
         videoWrapper = document.createElement('div');
@@ -357,7 +384,7 @@
         strip.setAttribute('aria-label', collection === 'about' ? 'Foto’s over mij' : collection === 'photo' ? 'Fotogalerij' : 'Filmselectie');
         buildThumbnails();
       }
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) { cleanup(); dialog.showModal(); }
       show(media.indexOf(item));
       close.focus({ preventScroll: true });
     };
@@ -442,7 +469,9 @@
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
     });
     const releaseViewer = (restoreFocus = true) => {
-      cleanup();
+      // A photograph stays in the closing dialog while it fades. Films always stop immediately.
+      if (restoreFocus && media[active]?.type === 'photo') { pan = null; swipe = null; stage.classList.remove('is-panning'); }
+      else cleanup();
       clearWarmPhotos();
       thumbnailObserver?.disconnect(); thumbnailObserver = null;
       if (thumbnailFrame) cancelAnimationFrame(thumbnailFrame);

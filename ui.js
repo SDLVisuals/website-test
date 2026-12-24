@@ -135,7 +135,7 @@
         if (Math.abs(shift)>1) window.scrollBy({top:shift,behavior:'instant'});
       }
       buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.galleryView === view)));
-      if (animate && !reduced.matches) {
+      if (animate && !reduced.matches && !document.startViewTransition) {
         [...gallery.children].filter(figure => {
           const bounds = figure.getBoundingClientRect();
           return bounds.bottom > 0 && bounds.top < innerHeight;
@@ -148,7 +148,11 @@
     applyView(narrow.matches ? 'large' : 'overview');
     buttons.forEach(button => button.addEventListener('click', () => {
       manual = true;
-      applyView(button.dataset.galleryView, true);
+      if (button.dataset.galleryView === gallery.dataset.view) return;
+      if (document.startViewTransition && !reduced.matches) {
+        // The two layouts dissolve into each other; the anchor photo keeps its place on screen.
+        document.startViewTransition(() => applyView(button.dataset.galleryView, true)).ready.catch(() => {});
+      } else applyView(button.dataset.galleryView, true);
     }));
     narrow.addEventListener('change', () => { if (!manual) applyView(narrow.matches ? 'large' : 'overview'); });
   };

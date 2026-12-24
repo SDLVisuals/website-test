@@ -1,6 +1,10 @@
 /* Seamless photo track, quiet autoplay and native photo-viewer clicks. */
 (() => {
   'use strict';
+  // The first authored photo may already be on screen when published photos replace it.
+  const authored = document.querySelector('.home-slide-track [data-home-slide]');
+  let introStarted = performance.now();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',() => { introStarted = performance.now(); },{once:true});
   const start = () => {
     const hero = document.querySelector('.home-hero');
     const track = hero?.querySelector('.home-slide-track');
@@ -27,6 +31,30 @@
     if (count < 2 || !controls.length) return;
     const categoryOf = index => slides[index].dataset.category;
     const controlFor = index => controls.find(button => button.dataset.homeCategory === categoryOf(index));
+    const progressBars = new Map(controls.map(button => [button,button.querySelector('.showcase-tab-progress')]));
+    const canAnimate = element => !reduce.matches && typeof element?.animate === 'function';
+    const easing = 'cubic-bezier(.22,.7,.2,1)';
+    /* Text and previews dissolve through a short-lived inert copy instead of switching in one frame. */
+    const dissolveContent = (element,update) => {
+      if (!canAnimate(element) || !element.parentElement) { update(); return; }
+      element.parentElement.querySelectorAll(':scope > .showcase-swap-out').forEach(copy => copy.remove());
+      const copy = element.cloneNode(true);
+      [copy,...copy.querySelectorAll('*')].forEach(node => [...node.attributes].forEach(attribute => {
+        if (attribute.name === 'id' || attribute.name.startsWith('data-')) node.removeAttribute(attribute.name);
+      }));
+      copy.classList.add('showcase-swap-out');
+      copy.setAttribute('aria-hidden','true');
+      copy.style.cssText += `;left:${element.offsetLeft}px;top:${element.offsetTop}px;width:${element.offsetWidth}px;height:${element.offsetHeight}px`;
+      element.after(copy);
+      update();
+      const play = () => {
+        copy.animate([{opacity:1},{opacity:0}],{duration:420,easing,fill:'forwards'}).onfinish = () => copy.remove();
+        element.animate([{opacity:0},{opacity:1}],{duration:520,easing});
+      };
+      // An image copy covers its replacement until that replacement is decoded.
+      if (element.tagName === 'IMG' && element.decode) element.decode().then(play,play);
+      else play();
+    };
 
     /* Clones are inert divs: no duplicate IDs or viewer data attributes. */
     const clone = (slide,index) => {
@@ -151,7 +179,10 @@
     const paint = () => {
       elapsed = interval-(deadline ? Math.max(0,deadline-performance.now()) : remaining);
       const progress = Math.min(1,Math.max(0,elapsed / interval));
-      hero.style.setProperty('--home-slide-progress',String(progress));
+      // Only the visible bar needs this value; setting it on the hero restyled every descendant each frame.
+      const bar = progressBars.get(controlFor(active));
+      const value = progress.toFixed(3);
+      if (bar && bar.style.getPropertyValue('--home-slide-progress') !== value) bar.style.setProperty('--home-slide-progress',value);
       // A separate, continuous photo clock also keeps manual selections alive.
       const phase = (1-Math.cos(photoElapsed / 9000*Math.PI))/2;
       const direction = active % 2 ? -1 : 1;
@@ -210,15 +241,22 @@
     // Keep the caption and destination with the displayed photograph until its move finishes.
     const present = manual => {
       if (presented === active) return;
+      const replacing = presented >= 0;
       presented = active;
+      const caption = () => {
+        label.textContent = labels[active];
+        collection.href = slides[active].dataset.route;
+        collection.setAttribute('aria-label',`Bekijk de serie ${labels[active].toLowerCase()}`);
+        detail.textContent = slides[active].dataset.detail;
+      };
       hero.dataset.presentedCategory = categoryOf(active);
-      label.textContent = labels[active];
-      collection.href = slides[active].dataset.route;
-      collection.setAttribute('aria-label',`Bekijk de serie ${labels[active].toLowerCase()}`);
-      detail.textContent = slides[active].dataset.detail;
+      if (replacing) dissolveContent(label.parentElement,caption);
+      else caption();
       const upcoming = nextAvailable(active);
       if (upcoming !== null) {
-        nextImage.src = slides[upcoming].dataset.preview;
+        const preview = () => { nextImage.src = slides[upcoming].dataset.preview; };
+        if (replacing) dissolveContent(nextImage,preview);
+        else preview();
         nextImage.alt = `Voorbeeld uit de volgende serie: ${labels[upcoming].toLowerCase()}`;
         nextTitle.textContent = labels[upcoming];
         nextButton.setAttribute('aria-label',`Bekijk de volgende foto: ${labels[upcoming].toLowerCase()}`);
@@ -232,24 +270,32 @@
         ambient.parentElement.querySelectorAll('.showcase-ambient-out').forEach(image => image.remove());
         ambient.parentElement.insertBefore(old,ambient);
         ambient.src = ambienceSource;
-        if (!mobilePhoto.matches && !reduce.matches && ambient.animate) {
-          ambient.animate([{opacity:0},{opacity:.55}],{duration:900,easing:'ease-out'});
-          old.animate([{opacity:.55},{opacity:0}],{duration:1000,easing:'ease-out'}).onfinish=() => old.remove();
-        } else old.remove();
-      }
-      if (!reduce.matches && nextImage.animate) {
-        nextImage.animate([{opacity:.25,transform:'translateX(12px) scale(1.04)'},{opacity:1,transform:'translateX(0) scale(1)'}],{duration:650,easing:'cubic-bezier(.2,.75,.2,1)'});
-        label.parentElement.animate([{opacity:.3},{opacity:1}],{duration:500,easing:'ease-out'});
+        const showAmbience = () => {
+          if (!canAnimate(ambient)) { old.remove(); return; }
+          ambient.animate([{opacity:0},{}],{duration:900,easing:'ease-out'});
+          old.animate([{},{opacity:0}],{duration:1000,easing:'ease-out',fill:'forwards'}).onfinish = () => old.remove();
+        };
+        // Keep the previous colour until its replacement can really be painted.
+        if (canAnimate(ambient) && ambient.decode) ambient.decode().then(showAmbience,showAmbience);
+        else showAmbience();
       }
       if (counter) counter.textContent = `${String(active+1).padStart(2,'0')} / ${String(count).padStart(2,'0')}`;
       if (manual) status.textContent = `${active+1} van ${count}. ${labels[active]}.`;
     };
-    const clearFade = () => {
-      const animation = fadeAnimation;
-      fadeAnimation = null;
-      if (animation) { animation.onfinish = null; animation.cancel(); }
-      fadeLayer?.remove(); fadeLayer = null;
+    const clearFade = (soft = false) => {
+      const animation = fadeAnimation, layer = fadeLayer;
+      fadeAnimation = null; fadeLayer = null;
+      const opacity = soft && layer && canAnimate(layer) && typeof getComputedStyle === 'function' ? getComputedStyle(layer).opacity : null;
+      if (animation) { animation.onfinish = null; animation.cancel?.(); }
       hero.classList.remove('is-photo-dissolving');
+      if (opacity === null) { layer?.remove(); return; }
+      // An interrupted dissolve finishes quickly from its current opacity. It no longer owns any state.
+      layer.classList.replace('home-slide-transition','home-slide-leaving');
+      layer.animate([{opacity},{opacity:0}],{duration:200,easing,fill:'forwards'}).onfinish = () => layer.remove();
+    };
+    const visualOffset = () => {
+      if (!canAnimate(track) || typeof getComputedStyle !== 'function') return 0;
+      return Number(getComputedStyle(track).transform.match(/matrix\(([^)]+)\)/)?.[1].split(',')[4]) || 0;
     };
     const finish = () => {
       clearTimeout(fallback);
@@ -267,9 +313,9 @@
     };
     const beginMove = (immediate = false, outgoing = null) => {
       clearFade();
-      // Automatic mobile changes dissolve only photographs, not text or controls.
+      // Automatic mobile changes and category jumps dissolve only photographs, not text or controls.
       // The old decoded frame stays above the new one until the fade is complete.
-      const dissolve = mobilePhoto.matches && !reduce.matches && !immediate && outgoing !== null && typeof slides[outgoing].animate === 'function';
+      const dissolve = !reduce.matches && !immediate && outgoing !== null && typeof slides[outgoing].animate === 'function';
       if (dissolve) {
         fadeLayer = clone(slides[outgoing],outgoing);
         fadeLayer.removeAttribute('data-home-clone');
@@ -299,11 +345,17 @@
       preparing = null;
       if (moving || fadeLayer) {
         clearTimeout(fallback);
-        clearFade();
+        const before = visualOffset();
+        clearFade(true);
         moving = false;
         physical = active+1;
         track.classList.remove('is-moving');
         position(true);
+        // Glide on from where the interrupted slide was. The drag transform is added on top.
+        const width = viewport.clientWidth;
+        let offset = before && width ? before+physical*width : 0;
+        if (Math.abs(offset) > width*1.5) offset -= Math.sign(offset)*count*width;
+        if (Math.abs(offset) > 1 && Math.abs(offset) <= width*1.5) track.animate([{transform:`translateX(${offset}px)`},{transform:'translateX(0)'}],{duration:260,easing,composite:'add'});
         present(true);
       }
       introPending = false;
@@ -345,9 +397,8 @@
       presentationManual = manual;
       mark();
       const jump = manual && direction === 0 && steps > 1;
-      const dissolve = mobilePhoto.matches && (!manual || direction === 0);
-      beginMove(skipBrokenFrames || (jump && !dissolve),dissolve ? outgoing : null);
-      if (jump && !dissolve && !reduce.matches) track.animate([{opacity:.3},{opacity:1}],{duration:650,easing:'ease-out'});
+      const dissolve = jump || (mobilePhoto.matches && (!manual || direction === 0));
+      beginMove(skipBrokenFrames,dissolve ? outgoing : null);
     };
     hero.addEventListener('home:intro-complete',() => { introPending = false; sync(); });
     setTimeout(() => { if (introPending) { introPending = false; sync(); } },2200);
@@ -541,6 +592,25 @@
       new ResizeObserver(() => hero.style.setProperty('--showcase-copy-height', `${copy.offsetHeight}px`)).observe(copy);
     }
     mark(); present(false); position(true); sync();
+
+    /* Published photos replaced the authored one: keep that photo in place until its successor is decoded. */
+    if (authored && !authored.isConnected && canAnimate(viewport) && introPending) {
+      const delay = `${Math.min(0,Math.round(introStarted-performance.now()))}ms`;
+      const syncIntro = image => image.style.setProperty('animation-delay',delay,'important');
+      photoElements[0].forEach(element => element.querySelectorAll('img').forEach(syncIntro));
+      const shown = [...authored.querySelectorAll('.showcase-photo img')].some(image => image.complete && image.naturalWidth > 1);
+      if (shown) {
+        const layer = clone(authored,0);
+        layer.removeAttribute('data-home-clone');
+        layer.classList.remove('home-slide-clone');
+        layer.classList.add('home-slide-leaving','is-authored-photo');
+        layer.querySelectorAll('img').forEach(image => { image.loading = 'eager'; syncIntro(image); });
+        viewport.append(layer);
+        prepareSlide(0).then(() => {
+          layer.animate([{opacity:1},{opacity:0}],{duration:900,easing,fill:'forwards'}).onfinish = () => layer.remove();
+        });
+      }
+    }
   };
   // Wait for published photos before capturing slide and viewer elements.
   const startAfterCMS = () => {

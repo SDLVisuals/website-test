@@ -27,6 +27,12 @@
     const select = (scope, selector) => [
       ...(scope.matches?.(selector) ? [scope] : []), ...scope.querySelectorAll(selector)
     ];
+    // One shared answer for the resting state and the first keyframe, so neither can jump to the other.
+    const entranceOf = element => {
+      if (element.dataset.refineReveal !== 'card') return 'block';
+      const rail = element.closest(galleryRails);
+      return innerWidth <= 760 && rail && /auto|scroll/.test(getComputedStyle(rail).overflowX) ? 'swipe' : 'card';
+    };
     const cancelEntry = element => {
       const animation = animations.get(element);
       if (animation) animation.cancel();
@@ -35,14 +41,15 @@
     };
     const reveal = element => {
       if (element.dataset.refineSeen === 'true') return;
+      const entrance = entranceOf(element);
       element.dataset.refineSeen = 'true';
       element.classList.add('is-refine-seen');
+      element.removeAttribute('data-refine-waiting');
       revealObserver?.unobserve(element);
       if (!element.isConnected || !element.parentElement) return;
       if (reduced.matches || document.hidden || typeof element.animate !== 'function' || element.contains(document.activeElement)) return;
-      const card = element.dataset.refineReveal === 'card';
-      const rail = card && element.closest(galleryRails);
-      const mobileSwipeCard = innerWidth <= 760 && rail && /auto|scroll/.test(getComputedStyle(rail).overflowX);
+      const card = entrance !== 'block';
+      const mobileSwipeCard = entrance === 'swipe';
       const siblings = [...element.parentElement.children].filter(sibling => sibling.hasAttribute('data-refine-reveal'));
       const columns = innerWidth <= 760 ? 1 : innerWidth <= 1050 ? 2 : 3;
       const delay = card ? Math.max(0, siblings.indexOf(element)) % columns * 70 : 0;
@@ -52,8 +59,8 @@
       const keyframes = mobileSwipeCard
         ? [{ opacity: .5 }, { opacity: 1 }]
         : card
-        ? [{ opacity: .18, translate: `0 ${offset}px`, scale: '.985' }, { opacity: 1, translate: '0 0', scale: '1' }]
-        : [{ opacity: .35, translate: '0 6px' }, { opacity: 1, translate: '0 0' }];
+        ? [{ opacity: 0, translate: `0 ${offset}px`, scale: '.985' }, { opacity: 1, translate: '0 0', scale: '1' }]
+        : [{ opacity: 0, translate: '0 6px' }, { opacity: 1, translate: '0 0' }];
       element.classList.add('is-refine-entering');
       const animation = element.animate(keyframes, {
         duration: mobileSwipeCard ? 380 : card ? 860 : 620, delay, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards'
@@ -89,9 +96,27 @@
       if (reduced.matches || !revealObserver) { element.dataset.refineSeen = 'true'; element.classList.add('is-refine-seen'); return; }
       revealObserver.observe(element);
     };
+    /* Lazy photographs fade in once complete instead of popping into an empty frame.
+       The paused first frame lives in the animation, so no content depends on a CSS class. */
+    const softened = new WeakSet();
+    const softenPhotos = scope => {
+      if (reduced.matches) return;
+      select(scope, 'img').forEach(image => {
+        if (softened.has(image) || image.complete !== false || image.loading !== 'lazy' || typeof image.animate !== 'function'
+          || image.closest('.home-hero,dialog') || !image.closest(mediaSurfaces)) return;
+        softened.add(image);
+        const animation = image.animate([{ opacity: 0 }, {}], { duration: 480, easing: 'cubic-bezier(.22,.7,.2,1)', fill: 'backwards' });
+        animation.pause();
+        const play = () => animation.play();
+        image.addEventListener('load', play, { once: true });
+        image.addEventListener('error', play, { once: true });
+      });
+    };
     const register = scope => {
+      softenPhotos(scope);
       select(scope, `${cards},${blocks}`).forEach(element => {
         if (registered.has(element) || element.closest('.home-hero,dialog')) return;
+        element.removeAttribute('data-refine-waiting');
         // A single owner per visual block avoids compounded parent/child entrances.
         // Keep the legacy scene visible; the shared controller handles this block.
         element.classList.add('is-visible', 'is-scene-visible');
@@ -119,7 +144,7 @@
       nearbyMedia.clear();
       if (frame) cancelAnimationFrame(frame); frame = 0;
       if (reduced.matches || !('IntersectionObserver' in window)) {
-        registered.forEach(element => { element.dataset.refineSeen = 'true'; element.classList.add('is-refine-seen'); cancelEntry(element); });
+        registered.forEach(element => { element.dataset.refineSeen = 'true'; element.classList.add('is-refine-seen'); element.removeAttribute('data-refine-waiting'); cancelEntry(element); });
         media.forEach((_, wrapper) => {
           wrapper.style.removeProperty('--refine-photo-shift');
           wrapper.style.removeProperty('--refine-photo-scale');
@@ -128,7 +153,14 @@
       }
       revealObserver = new IntersectionObserver(entries => {
         if (generation !== observerGeneration) return;
-        entries.forEach(entry => { if (entry.isIntersecting && entry.target.isConnected) reveal(entry.target); });
+        const waiting = [];
+        entries.forEach(entry => {
+          if (!entry.target.isConnected) return;
+          if (entry.isIntersecting) reveal(entry.target);
+          // Content still below the fold rests in the first frame of its entrance.
+          else if (entry.boundingClientRect?.top > 0 && entry.target.dataset.refineSeen !== 'true') waiting.push([entry.target, entranceOf(entry.target)]);
+        });
+        waiting.forEach(([element, entrance]) => element.setAttribute('data-refine-waiting', entrance));
       }, { threshold: .06, rootMargin: '0px 0px -24px 0px' });
       mediaObserver = new IntersectionObserver(entries => {
         if (generation !== observerGeneration) return;
@@ -196,7 +228,7 @@
     document.addEventListener('focusin', event => {
       let target = event.target.closest?.('[data-refine-reveal]');
       while (target) {
-        target.dataset.refineSeen = 'true'; target.classList.add('is-refine-seen'); revealObserver?.unobserve(target); cancelEntry(target);
+        target.dataset.refineSeen = 'true'; target.classList.add('is-refine-seen'); target.removeAttribute('data-refine-waiting'); revealObserver?.unobserve(target); cancelEntry(target);
         target = target.parentElement?.closest('[data-refine-reveal]');
       }
     });

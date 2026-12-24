@@ -23,6 +23,15 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0d0d10' : '#f5f5f7');
     document.dispatchEvent(new CustomEvent('sdl:themechange', { detail: { mode, theme } }));
   };
+  /* Dissolve the whole page once, so surfaces, text and logo never change at different moments. */
+  const applySoftly = () => {
+    if (!document.startViewTransition || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(); return; }
+    root.classList.add('theme-switching');
+    const transition = document.startViewTransition(apply);
+    const done = () => root.classList.remove('theme-switching');
+    transition.ready.catch(() => {});
+    transition.finished.then(done, done);
+  };
   window.SDLTheme = {
     get mode() { return mode; },
     get theme() { return theme; },
@@ -31,10 +40,10 @@
       mode = value;
       try { localStorage.setItem(key, mode); sessionOnly = false; }
       catch (_) { sessionOnly = true; /* Session choice still works without storage. */ }
-      apply();
+      applySoftly();
     }
   };
-  const systemChanged = () => { if (mode === 'system') apply(); };
+  const systemChanged = () => { if (mode === 'system') applySoftly(); };
   if (preference.addEventListener) preference.addEventListener('change', systemChanged);
   else preference.addListener(systemChanged);
   window.addEventListener('storage', event => {
